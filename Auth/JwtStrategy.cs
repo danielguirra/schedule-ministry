@@ -1,86 +1,75 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using ApiEscala.Enum;
 using ApiEscala.Modules.Users;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace ApiEscala.Modules.Auth;
 
-public static class TokenService
+public class TokenService(IOptions<AuthSettings> options)
 {
-    public static string GetToken(UserModel user)
-    {
-        JwtSecurityTokenHandler tokenHandler = new();
-        byte[]? key = Encoding.ASCII.GetBytes(AuthSettings.Secret);
-        SecurityTokenDescriptor tokenDescriptor = new()
-        {
-            Subject = new ClaimsIdentity(
-                [
-                    new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                    new Claim(ClaimTypes.Name, user.Name),
-                    new Claim(ClaimTypes.Role, user.Role),
-                ]
-            ),
-            Expires = DateTime.UtcNow.AddDays(15),
-            SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(key),
-                SecurityAlgorithms.HmacSha256Signature
-            ),
-        };
+    private readonly AuthSettings _settings = options.Value;
 
-        SecurityToken token = tokenHandler.CreateToken(tokenDescriptor);
-        return tokenHandler.WriteToken(token);
+    private SymmetricSecurityKey Key()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.Secret) || Encoding.UTF8.GetByteCount(_settings.Secret) < 32)
+            throw new InvalidOperationException("Jwt__Secret não configurado ou curto demais (mínimo 32 bytes). Defina a variável de ambiente Jwt__Secret.");
+        return new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Secret));
     }
 
-    public static AuthModel? ValidateToken(string token)
+    public string GetToken(UserModel user)
     {
-        if (string.IsNullOrWhiteSpace(token))
-            return null;
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Name, user.Name),
+            new(ClaimTypes.Role, Roles.Normalize(user.Role)),
+        };
+        if (user.MemberId is Guid memberId)
+            claims.Add(new Claim("memberId", memberId.ToString()));
 
-        JwtSecurityTokenHandler tokenHandler = new();
-        byte[] key = Encoding.ASCII.GetBytes(AuthSettings.Secret);
+        var descriptor = new SecurityTokenDescriptor
+        {
+            Subject = new ClaimsIdentity(claims),
+            Issuer = _settings.Issuer,
+            Audience = _settings.Audience,
+            Expires = DateTime.UtcNow.AddHours(_settings.ExpirationHours),
+            SigningCredentials = new SigningCredentials(Key(), SecurityAlgorithms.HmacSha256Signature),
+        };
+        var handler = new JwtSecurityTokenHandler();
+        return handler.WriteToken(handler.CreateToken(descriptor));
+    }
 
+    public AuthModel? ValidateToken(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return null;
         try
         {
-            TokenValidationParameters validationParameters = new()
+            var principal = new JwtSecurityTokenHandler().ValidateToken(token, new TokenValidationParameters
             {
-                ValidateIssuer = false,
-                ValidateAudience = false,
+                ValidateIssuer = true,
+                ValidIssuer = _settings.Issuer,
+                ValidateAudience = true,
+                ValidAudience = _settings.Audience,
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(key),
+                IssuerSigningKey = Key(),
                 ClockSkew = TimeSpan.Zero,
-            };
-
-            ClaimsPrincipal principal = tokenHandler.ValidateToken(
-                token,
-                validationParameters,
-                out _
-            );
-
-            string? idString = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            }, out _);
+            string? id = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             string? name = principal.FindFirst(ClaimTypes.Name)?.Value;
             string? role = principal.FindFirst(ClaimTypes.Role)?.Value;
-
-            if (
-                string.IsNullOrEmpty(idString)
-                || string.IsNullOrEmpty(name)
-                || string.IsNullOrEmpty(role)
-            )
-                return null;
-
-            AuthModel auth = new()
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name) || string.IsNullOrEmpty(role)) return null;
+            return new AuthModel
             {
-                Id = Guid.Parse(idString),
+                Id = Guid.Parse(id),
                 Name = name,
-                Role = role,
+                Role = Roles.Normalize(role),
+                MemberId = Guid.TryParse(principal.FindFirst("memberId")?.Value, out Guid m) ? m : null,
             };
-
-            return auth;
         }
-        catch
-        {
-            return null;
-        }
+        catch { return null; }
     }
 }

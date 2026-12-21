@@ -18,10 +18,6 @@ public class ExceptionHandlingMiddleware(
         {
             int code = 500;
             string message = "Erro interno do servidor";
-            if (ex.Message != null)
-            {
-                message = ex.Message;
-            }
 
             if (ex is IHasHttpCode httpCode)
             {

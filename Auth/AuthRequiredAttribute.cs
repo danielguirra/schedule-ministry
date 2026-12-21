@@ -25,11 +25,12 @@ public class AuthRequiredAttribute(params string[] roles) : Attribute, IAsyncAut
             new Claim(ClaimTypes.NameIdentifier, auth.Id.ToString()),
             new Claim(ClaimTypes.Name, auth.Name),
             new Claim(ClaimTypes.Role, auth.Role),
+            new Claim("memberId", auth.MemberId?.ToString() ?? ""),
         ];
         ClaimsIdentity userIdentity = new(claims, "AuthModel"); //
         context.HttpContext.User = new ClaimsPrincipal(userIdentity);
 
-        if (auth.Role == "boss" || auth.Role == "admin")
+        if (auth.Role == ApiEscala.Enum.Roles.Admin)
             return;
 
         if (roles.Length > 0 && !roles.Contains(auth.Role))

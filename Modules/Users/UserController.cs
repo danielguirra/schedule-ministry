@@ -1,5 +1,5 @@
+using ApiEscala.Enum;
 using ApiEscala.Modules.Auth;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -10,14 +10,13 @@ namespace ApiEscala.Modules.Users;
 [EnableRateLimiting("unauthenticatedIp")]
 public class UserController(UserService service) : ControllerBase
 {
+    // Cadastro de usuário só por admin (convite). O primeiro admin nasce via variáveis Admin__*.
     [HttpPost]
-    [AllowAnonymous]
-    public async Task<IActionResult> Create(UserModel newUser)
+    [AuthRequired(Roles.Admin)]
+    public async Task<IActionResult> Create(CreateUserDto dto)
     {
-        newUser.Role = "user";
-
-        UserModel created = await service.Create(newUser);
-        return Created("", new { created.Id });
+        UserModel created = await service.Create(dto);
+        return Created($"/api/user/{created.Id}", new { created.Id });
     }
 
     [HttpPut]
@@ -29,25 +28,22 @@ public class UserController(UserService service) : ControllerBase
     }
 
     [HttpPost("login")]
-    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status201Created)]
+    [EnableRateLimiting("login")]
     public async Task<IActionResult> Login(LoginBodyModelDto login)
     {
         string token = await service.GetTokenAsync(login);
-        return StatusCode(201, new LoginResponse() { Token = token });
+        return Ok(new LoginResponse { Token = token });
     }
 
-    [HttpDelete("{id}/inactive")]
+    [HttpDelete("{id:guid}/inactive")]
     [AuthRequired]
     public async Task<IActionResult> Inactive(Guid id)
     {
-        await service.Inactivate(id);
+        await service.Inactivate(id, User.ToAuthModel());
         return Ok(new { message = "Usuário inativado." });
     }
 
     [HttpGet("me")]
     [AuthRequired]
-    public IActionResult Me()
-    {
-        return Ok(User.ToAuthModel());
-    }
+    public IActionResult Me() => Ok(User.ToAuthModel());
 }

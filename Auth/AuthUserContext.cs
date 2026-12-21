@@ -31,7 +31,8 @@ public static class HttpContextUserExtensions
         {
             Id = userId,
             Name = userNameClaim,
-            Role = userRoleClaim,
+            Role = ApiEscala.Enum.Roles.Normalize(userRoleClaim),
+            MemberId = Guid.TryParse(principal.FindFirst("memberId")?.Value, out Guid m) ? m : null,
         };
     }
 

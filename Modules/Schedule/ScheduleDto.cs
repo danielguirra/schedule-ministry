@@ -110,3 +110,41 @@ public class EditScheduleMemberDto
         return model;
     }
 }
+
+public class ScheduleMemberReadDto
+{
+    public Guid MemberId { get; set; }
+    public string MemberName { get; set; } = "";
+    public string Function { get; set; } = "";
+    public string? Observation { get; set; }
+    public bool Confirmed { get; set; }
+}
+
+public class ScheduleReadDto
+{
+    public Guid Id { get; set; }
+    public DateTime Date { get; set; }
+    public string EventName { get; set; } = "";
+    public Guid MinistryId { get; set; }
+    public string? MinistryName { get; set; }
+    public string? Notes { get; set; }
+    public List<ScheduleMemberReadDto> Members { get; set; } = [];
+
+    public static ScheduleReadDto FromModel(ScheduleModel s) => new()
+    {
+        Id = s.Id,
+        Date = s.Date,
+        EventName = s.EventName,
+        MinistryId = s.MinistryID,
+        MinistryName = s.Ministry?.Name,
+        Notes = s.Notes,
+        Members = s.Members.Select(m => new ScheduleMemberReadDto
+        {
+            MemberId = m.MemberId,
+            MemberName = m.Member?.Name ?? "",
+            Function = m.Function,
+            Observation = m.Observation,
+            Confirmed = m.Confirmed,
+        }).ToList(),
+    };
+}

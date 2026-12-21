@@ -7,16 +7,11 @@ namespace ApiEscala.Database
     {
         public AppDbContext CreateDbContext(string[] args)
         {
-            IConfigurationRoot configuration = new ConfigurationBuilder()
-                .SetBasePath(Directory.GetCurrentDirectory())
-                .AddJsonFile("appsettings.json")
-                .Build();
-
-            DbContextOptionsBuilder<AppDbContext> optionsBuilder = new();
-            string? connectionString = configuration.GetConnectionString("DefaultConnection");
-
-            optionsBuilder.UseNpgsql(connectionString);
-
+            string connectionString =
+                Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
+                ?? "Data Source=schedule-ministry.db";
+            var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
+            optionsBuilder.UseSqlite(connectionString);
             return new AppDbContext(optionsBuilder.Options);
         }
     }

@@ -21,6 +21,18 @@ public static class GuardModule
             );
 
             options.AddPolicy(
+                "login",
+                partitionContext => RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: partitionContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromMinutes(1),
+                    }
+                )
+            );
+
+            options.AddPolicy(
                 "authenticated",
                 partitionContext =>
                 {
