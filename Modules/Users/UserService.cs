@@ -6,10 +6,31 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ApiEscala.Modules.Users;
 
-public class UserService(AppDbContext context) : BaseService(context)
+public class UserService(AppDbContext context, TokenService tokenService) : BaseService(context)
 {
-    public async Task<bool> Exists(string userName, string name) =>
-        await context.Users.AnyAsync(u => u.UserName == userName || u.Name == name);
+    private readonly PasswordHasher<UserModel> _hasher = new();
+
+    public async Task<UserModel> Create(CreateUserDto dto)
+    {
+        if (!Roles.IsValid(dto.Role))
+            throw new PermissionForbiddenUserExcepion();
+        if (await context.Users.AnyAsync(u => u.UserName == dto.UserName || u.Name == dto.Name))
+            throw new UserConflictException($"{dto.UserName} / {dto.Name}");
+        if (dto.MemberId is Guid memberId && !await context.Members.AnyAsync(m => m.Id == memberId && m.Active))
+            throw new UserNotFoundException(memberId);
+        var user = new UserModel
+        {
+            Name = dto.Name,
+            UserName = dto.UserName,
+            Password = "",
+            Role = Roles.Normalize(dto.Role),
+            MemberId = dto.MemberId,
+        };
+        user.Password = _hasher.HashPassword(user, dto.Password);
+        context.Users.Add(user);
+        await SaveAsync();
+        return user;
+    }
 
     private async Task<UserModel?> GetByUserName(string userName) =>
         await context.Users.FirstOrDefaultAsync(u => u.UserName == userName);
@@ -18,114 +39,72 @@ public class UserService(AppDbContext context) : BaseService(context)
         await context.Users.FirstOrDefaultAsync(u => u.Id == id)
         ?? throw new UserNotFoundException(id);
 
-    public async Task<UserModel> Create(UserModel user)
-    {
-        if (await Exists(user.UserName, user.Name))
-            throw new UserConflictException($"{user.UserName} / {user.Name}");
-
-        PasswordHasher<UserModel>? passwordHasher = new();
-        user.Password = passwordHasher.HashPassword(user, user.Password);
-        context.Users.Add(user);
-        await SaveAsync();
-
-        return user;
-    }
-
-    public async Task<List<UserModel>> ListAll() =>
-        await context.Users.OrderBy(u => u.Role).ToListAsync()
-        ?? throw new UserNotFoundException(null);
-
-    public async Task<bool> ValidateCredentials(LoginBodyModelDto login)
-    {
-        UserModel? user =
-            await GetByUserName(login.UserName) ?? throw new InvalidUserCredentialsException();
-
-        PasswordHasher<UserModel>? passwordHasher = new();
-        PasswordVerificationResult verify = passwordHasher.VerifyHashedPassword(
-            user,
-            user.Password,
-            login.Password
-        );
-
-        if (verify == PasswordVerificationResult.Failed)
-            throw new InvalidUserCredentialsException();
-
-        return true;
-    }
-
     public async Task<string> GetTokenAsync(LoginBodyModelDto login)
     {
-        await ValidateCredentials(login);
-
-        UserModel? user = await GetByUserName(login.UserName) ?? throw new UserNotFoundException(null);
-
-        string token = TokenService.GetToken(user);
-        return token;
-    }
-
-    public async Task Clean()
-    {
-        List<UserModel> users = await context.Users.ToListAsync();
-        context.Users.RemoveRange(users);
-        await SaveAsync();
+        UserModel user = await GetByUserName(login.UserName) ?? throw new InvalidUserCredentialsException();
+        if (!user.Active)
+            throw new InvalidUserCredentialsException();
+        if (_hasher.VerifyHashedPassword(user, user.Password, login.Password) == PasswordVerificationResult.Failed)
+            throw new InvalidUserCredentialsException();
+        return tokenService.GetToken(user);
     }
 
     public async Task<AuthModel> Me(string token)
     {
-        AuthModel? auth =
-            TokenService.ValidateToken(token) ?? throw new InvalidUserTokenException();
-        UserModel? user =
-            await context.Users.FirstOrDefaultAsync(u => u.Id == auth.Id)
+        AuthModel auth = tokenService.ValidateToken(token) ?? throw new InvalidUserTokenException();
+        UserModel user = await context.Users.FirstOrDefaultAsync(u => u.Id == auth.Id)
             ?? throw new UserNotFoundException(auth.Id);
+        if (!user.Active)
+            throw new InvalidUserTokenException();
+        // Papel/vínculo atuais do banco, não só os do token.
+        auth.Role = Roles.Normalize(user.Role);
+        auth.MemberId = user.MemberId;
+        auth.Name = user.Name;
         return auth;
     }
 
     public async Task Edit(EditUserDto dto, AuthModel auth)
     {
-        UserModel? findUser = await GetByIdOrThrow(dto.Id);
-
-        if (dto.Role != null && dto.Role != auth.Role)
-        {
-            ValidateRolePermission(auth.Role, dto.Role);
-
-            findUser.Role = dto.Role;
-        }
-        if (!string.IsNullOrWhiteSpace(dto.Password) && !string.IsNullOrWhiteSpace(dto.NewPassword))
-        {
-            LoginBodyModelDto login = new() { UserName = findUser.UserName, Password = dto.Password };
-
-            if (!await ValidateCredentials(login))
-                throw new InvalidUserCredentialsException();
-
-            PasswordHasher<UserModel>? passwordHasher = new();
-            findUser.Password = passwordHasher.HashPassword(findUser, dto.NewPassword);
-        }
-
-        if (!string.IsNullOrWhiteSpace(dto.UserName))
-            findUser.UserName = dto.UserName;
-
-        if (!string.IsNullOrWhiteSpace(dto.Name))
-            findUser.Name = dto.Name;
-
-        findUser.UpdatedAt = DateTime.UtcNow;
-
-        context.Users.Update(findUser);
-        await SaveAsync();
-    }
-
-    public async Task Inactivate(Guid id)
-    {
-        UserModel user = await GetByIdOrThrow(id);
-
-        user.Active = false;
-        context.Users.Update(user);
-
-        await SaveAsync();
-    }
-
-    private static void ValidateRolePermission(string authRole, string userRole)
-    {
-        if (Roles.GetLevel(authRole) < 3 || Roles.GetLevel(userRole) == 0)
+        bool isAdmin = auth.Role == Roles.Admin;
+        if (!isAdmin && dto.Id != auth.Id)
             throw new PermissionForbiddenUserExcepion();
+        UserModel user = await GetByIdOrThrow(dto.Id);
+
+        if (dto.Role != null && Roles.Normalize(dto.Role) != Roles.Normalize(user.Role))
+        {
+            if (!isAdmin || !Roles.IsValid(dto.Role))
+                throw new PermissionForbiddenUserExcepion();
+            user.Role = Roles.Normalize(dto.Role);
+        }
+        if (dto.MemberId != null)
+        {
+            if (!isAdmin)
+                throw new PermissionForbiddenUserExcepion();
+            user.MemberId = dto.MemberId;
+        }
+        if (!string.IsNullOrWhiteSpace(dto.NewPassword))
+        {
+            if (!isAdmin || dto.Id == auth.Id)
+            {
+                if (string.IsNullOrWhiteSpace(dto.Password) ||
+                    _hasher.VerifyHashedPassword(user, user.Password, dto.Password) == PasswordVerificationResult.Failed)
+                    throw new InvalidUserCredentialsException();
+            }
+            user.Password = _hasher.HashPassword(user, dto.NewPassword);
+        }
+        if (!string.IsNullOrWhiteSpace(dto.UserName)) user.UserName = dto.UserName;
+        if (!string.IsNullOrWhiteSpace(dto.Name)) user.Name = dto.Name;
+        user.UpdatedAt = DateTime.UtcNow;
+        await SaveAsync();
+    }
+
+    public async Task Inactivate(Guid id, AuthModel auth)
+    {
+        if (auth.Role != Roles.Admin && id != auth.Id)
+            throw new PermissionForbiddenUserExcepion();
+        UserModel user = await GetByIdOrThrow(id);
+        user.Active = false;
+        user.UpdatedAt = DateTime.UtcNow;
+        await SaveAsync();
     }
 }

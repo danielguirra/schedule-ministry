@@ -19,6 +19,7 @@ public class MemberDto
 
     [MaxLength(20)]
     public string? Phone { get; set; }
+    public DateTime? DateOfBirth { get; set; }
 
     public MemberModel ToModel() =>
         new()
@@ -27,6 +28,7 @@ public class MemberDto
             Role = Role,
             MinistryRole = MinistryRole,
             Phone = Phone,
+            DateOfBirth = DateOfBirth,
         };
 }
 
@@ -54,6 +56,7 @@ public class SaveMemberDto
             Role = Role,
             MinistryRole = MinistryRole,
             Phone = Phone,
+            DateOfBirth = DateOfBirth,
         };
 }
 
@@ -89,6 +92,9 @@ public class EditMemberDto
 
         if (Phone != null)
             model.Phone = Phone;
+
+        if (DateOfBirth != null)
+            model.DateOfBirth = DateOfBirth;
 
         model.UpdatedAt = DateTime.UtcNow;
         return model;

@@ -2,16 +2,18 @@ namespace ApiEscala.Enum;
 
 public static class Roles
 {
-    public const string Boss = "boss";
     public const string Admin = "admin";
-    public const string User = "user";
+    public const string Member = "member";
 
-    public static int GetLevel(string role) =>
-        role.ToLower() switch
-        {
-            Boss => 3,
-            Admin => 2,
-            User => 1,
-            _ => 0,
-        };
+    // Papéis legados: "boss" vira admin e "user" vira member.
+    public static string Normalize(string? role) => role?.ToLowerInvariant() switch
+    {
+        Admin or "boss" => Admin,
+        _ => Member,
+    };
+
+    public static bool IsValid(string? role) =>
+        role?.ToLowerInvariant() is Admin or Member or "boss" or "user";
+
+    public static int GetLevel(string role) => Normalize(role) == Admin ? 2 : 1;
 }

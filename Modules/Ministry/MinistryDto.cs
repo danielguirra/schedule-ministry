@@ -43,7 +43,7 @@ public class EditMinistryDto
         {
             if (CoordinatorsId.Count > 0)
             {
-                model.CoordinatorsId = (List<Guid>)model.CoordinatorsId.Concat(CoordinatorsId);
+                model.CoordinatorsId = CoordinatorsId.Distinct().ToList();
             }
         }
         model.UpdatedAt = DateTime.UtcNow;

@@ -20,9 +20,6 @@ project.lock.json
 project.fragment.lock.json
 artifacts/
 
-# Entity Framework
-Migrations/*Designer.cs
-Migrations/*Snapshot.cs
 
 # ASP.NET
 wwwroot/dist/

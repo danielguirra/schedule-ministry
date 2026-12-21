@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using ApiEscala.Database;
+using ApiEscala.Modules.Member;
 using ApiEscala.Utils;
 
 namespace ApiEscala.Modules.Users
@@ -19,8 +20,11 @@ namespace ApiEscala.Modules.Users
         public required string Password { get; set; }
 
         [Required]
-        [MinLength(4)]
-        [MaxLength(6)]
-        public string Role { get; set; } = "user";
+        [MaxLength(10)]
+        public string Role { get; set; } = "member";
+
+        /// <summary>Membro escalável vinculado a este login (quando houver).</summary>
+        public Guid? MemberId { get; set; }
+        public MemberModel? Member { get; set; }
     }
 }
